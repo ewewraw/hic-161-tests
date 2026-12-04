@@ -1,0 +1,131 @@
+[
+ {
+  "slug": "01-view-transition-drawable-child",
+  "buttons": [
+   "crash",
+   "on-canvas",
+   "on-grandchild"
+  ],
+  "states": [
+   "x",
+   "x",
+   "x",
+   "x",
+   "x"
+  ]
+ },
+ {
+  "slug": "02-iframe-remove-in-paint",
+  "buttons": [
+   "crash",
+   "microtask",
+   "control"
+  ],
+  "states": [
+   "x",
+   "x",
+   "x",
+   "ok",
+   "ok"
+  ]
+ },
+ {
+  "slug": "03-iframe-move-in-paint",
+  "buttons": [
+   "crash",
+   "control"
+  ],
+  "states": [
+   "x",
+   "x",
+   "x",
+   "ok",
+   "ok"
+  ]
+ },
+ {
+  "slug": "04-adopt-painted-canvas-after-await",
+  "buttons": [
+   "crash",
+   "control"
+  ],
+  "states": [
+   "x",
+   "x",
+   "x",
+   "ok",
+   "ok"
+  ]
+ },
+ {
+  "slug": "05-losecontext-in-paint",
+  "buttons": [
+   "crash",
+   "other",
+   "microtask",
+   "control"
+  ],
+  "states": [
+   "x",
+   "x",
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ {
+  "slug": "06-losecontext-stress-with-iframes",
+  "buttons": [
+   "crash",
+   "control"
+  ],
+  "states": [
+   "x",
+   "x",
+   "x",
+   "ok",
+   "ok"
+  ]
+ },
+ {
+  "slug": "07-opacity-in-drawn-iframe",
+  "buttons": [
+   "crash",
+   "control"
+  ],
+  "states": [
+   "x",
+   "ok",
+   "ok",
+   "ok",
+   "ok"
+  ]
+ },
+ {
+  "slug": "08-android-willreadfrequently-context-loss",
+  "buttons": [
+   "frequent",
+   "reads"
+  ],
+  "states": [
+   "na",
+   "na",
+   "na",
+   "na",
+   "na"
+  ]
+ },
+ {
+  "slug": "09-android-float16-readback-context-loss",
+  "buttons": [
+   "read"
+  ],
+  "states": [
+   "na",
+   "na",
+   "na",
+   "na",
+   "na"
+  ]
+ }
+]

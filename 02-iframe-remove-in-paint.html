@@ -1,0 +1,222 @@
+<!doctype html>
+<!--
+  HTML-in-Canvas crash demo: Removing an iframe inside a paint event handler
+
+  WHAT CRASHES
+    Removing ANY iframe from the document inside a canvas `paint` handler, or in a microtask queued
+    from it, crashes the tab. The iframe does not need to be a canvas child, and nothing has to be
+    drawn.
+    CHECK: cc/trees/layer_tree_host.cc  Check failed: !inside_will_commit_.
+    Stack: Document::Shutdown -> DocumentAnimations::DetachCompositorTimelines ->
+           cc::AnimationHost::DetachAnimationTimeline -> LayerTreeHost::WaitForCommitCompletion
+    Root cause: the `paint` event, and microtasks queued from it, are dispatched from
+    cc::LayerTreeHost::WillCommit -> LocalFrameView::WillCommit -> RunPostLifecycleSteps ->
+    RunCanvasOnpaintSteps (core/frame/local_frame_view.cc). Anything that waits for the commit
+    then hits CHECK(!inside_will_commit_) in LayerTreeHost::WaitForCommitCompletion.
+    Fixed in 160: cc/animation/animation_host.cc defers timeline removal when InWillCommit()
+    (WPT onpaint-remove-iframe-crash.tentative.html). 159 still crashes, so it is a merge candidate.
+
+  STATUS (Chrome for Testing on Linux, measured 2026-12-04)
+    Crashes on 157, 158, 159; does not crash from 160.
+
+  HOW TO USE
+    The canvas scene renders on load and is interactive (click the buttons, type in the inputs).
+    Red buttons trigger the crash ("Aw, Snap!" on affected versions); green buttons are controls
+    that should never crash. Search the script for "THIS IS WHERE IT BREAKS" to find the exact line.
+    ?autorun=<button id> presses a button on load. The log survives a crash (localStorage).
+-->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Removing an iframe inside a paint event handler</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 20px auto; max-width: 780px; padding: 0 16px; }
+  h1 { font-size: 21px; line-height: 1.3; }
+  h2 { font-size: 17px; margin-top: 1.4em; }
+  .status { display: inline-block; padding: 2px 8px; border-radius: 6px; font-weight: 600; background: #ef6c00; color: #fff; }
+  table { border-collapse: collapse; margin: 8px 0; }
+  td, th { border: 1px solid #8886; padding: 3px 12px; text-align: center; }
+  td.x { background: #c62828; color: #fff; } td.ok { background: #2e7d32; color: #fff; } td.na { background: #777; color: #fff; }
+  code, pre { font: 13px/1.45 ui-monospace, monospace; }
+  pre.stack { background: #8881; padding: 8px; border-radius: 6px; overflow-x: auto; }
+  #actions button { font: inherit; min-height: 40px; padding: 6px 14px; margin: 4px 6px 4px 0; border-radius: 6px; cursor: pointer; }
+  #actions button.crash { border: 2px solid #c62828; }
+  #actions button.control { border: 2px solid #2e7d32; }
+  #log { white-space: pre-wrap; border: 1px solid #8886; border-radius: 8px; padding: 8px; min-height: 5em; }
+  #scene { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; margin: 8px 0; }
+  canvas { display: block; border: 1px solid #8886; background: #fff; }
+  iframe { border: 1px solid #8886; }
+  .card { box-sizing: border-box; width: 280px; padding: 8px 10px; border-radius: 8px; background: #fff3e0; color: #2a2116; font: 14px/1.4 system-ui, sans-serif; }
+  .card.alt { background: #e3f2fd; }
+  .card button, .card input { font: inherit; margin-top: 4px; }
+  .note { color: #666; font-size: 13px; }
+  a { color: inherit; }
+</style>
+<p><a href="./">← all demos</a></p>
+<h1>Removing an iframe inside a paint event handler</h1>
+<p><span class="status">Fixed in 160 (crashes 157, 158, 159)</span></p>
+
+<h2>Scene <span class="note">(rendered on load and interactive: click the buttons, type in the inputs)</span></h2>
+<div id="scene">
+  <canvas id="canvas" content="drawable" width="300" height="110">
+    <div class="card" drawable>
+      <b>Drawable child</b>: live HTML inside the canvas<br>
+      <button class="counter">Clicked 0 times</button>
+      <input placeholder="Type here" size="12">
+    </div>
+  </canvas>
+  <iframe id="frame" width="200" height="110"
+          srcdoc="<body style='margin:8px;font:14px system-ui;background:#fff8c4'>An ordinary iframe, <b>not</b> inside the canvas. <button>click</button></body>"></iframe>
+</div>
+
+<h2>Run</h2>
+<p id="actions"><button id="crash" class="crash">Crash: remove the iframe in paint</button><button id="microtask" class="crash">Crash: remove it in a microtask of paint</button><button id="control" class="control">Control: remove it after setTimeout(0)</button></p>
+<pre id="log"></pre>
+
+<h2>What crashes</h2>
+<p>Inside a canvas <code>paint</code> handler, removing <b>any</b> iframe in the document crashes the tab. It doesn't need to be a canvas child, and nothing needs to be drawn. The same happens in a microtask of the handler.</p>
+<p>Why: <code>paint</code> is dispatched while the compositor is inside <code>LayerTreeHost::WillCommit</code>. Detaching the frame shuts its document down, which detaches its compositor animation timeline. That write waits for the commit and hits <code>CHECK(!inside_will_commit_)</code>.</p>
+<p><b>Fixed in 160.</b> <b>159, the current beta, still crashes</b>, so this is a merge candidate.</p>
+
+<h2>Versions</h2>
+<table><tr><th>157</th><th>158</th><th>159</th><th>160</th><th>161</th></tr><tr><td class="x">crash</td><td class="x">crash</td><td class="x">crash</td><td class="ok">ok</td><td class="ok">ok</td></tr></table>
+
+<h2>Crash signature</h2>
+<pre class="stack">FATAL: layer_tree_host.cc:547  Check failed: !inside_will_commit_.
+  cc::LayerTreeHost::WaitForCommitCompletion()
+  cc::AnimationTimeline::ClearAnimations()
+  cc::AnimationHost::RemoveAnimationTimeline()
+  cc::AnimationHost::DetachAnimationTimeline()
+  blink::DocumentAnimations::DetachCompositorTimelines()
+  blink::Document::Shutdown()
+  blink::LocalDOMWindow::FrameDestroyed()
+  blink::LocalFrame::DetachImpl()</pre>
+
+<script>
+
+// -------------------------------------------------------------------------------------------
+// Shared helpers (identical in every demo)
+// -------------------------------------------------------------------------------------------
+const logEl = document.getElementById('log');
+const LOG_KEY = 'hic-crash-log:' + location.pathname;
+const startTime = performance.now();
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Appends a line to the on-page log. The log is mirrored to localStorage so that it can be shown
+// again after the renderer crashes and the page is reloaded.
+function log(text) {
+  const line = `${Math.round(performance.now() - startTime)} ms  ${text}`;
+  logEl.textContent += line + '\n';
+  console.log(line);
+  try { localStorage.setItem(LOG_KEY, logEl.textContent); } catch {}
+}
+
+// If the previous run ended while RUNNING, the renderer died during it: show that run's log.
+(function showLogOfCrashedRun() {
+  try {
+    const previous = localStorage.getItem(LOG_KEY);
+    localStorage.removeItem(LOG_KEY);
+    if (previous && /RUNNING/.test(previous) && !/DONE/.test(previous)) {
+      logEl.textContent = '--- The previous run never finished: the tab crashed. Its log: ---\n' + previous + '--- end ---\n';
+    }
+  } catch {}
+})();
+
+log(navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0] ?? navigator.userAgent);
+if (!('requestPaint' in HTMLCanvasElement.prototype)) {
+  log('HTML-in-canvas is not available in this browser (chrome://flags/#canvas-draw-element).');
+}
+
+// Draws every drawable child of a 2D canvas on each paint event, stacked top to bottom.
+// drawElementImage() also moves each child's hit-test region to where it is drawn, so buttons
+// and inputs inside the canvas stay clickable and every interaction repaints the canvas.
+function render2d(canvas, ctx = canvas.getContext('2d')) {
+  canvas.addEventListener('paint', () => {
+    ctx.reset();
+    let y = 0;
+    for (const child of canvas.querySelectorAll(':scope > [drawable]')) {
+      ctx.drawElementImage(child, 0, y, child.offsetWidth, child.offsetHeight);
+      y += child.offsetHeight + 8;
+    }
+  });
+  canvas.requestPaint();
+  return ctx;
+}
+
+// Runs `callback` inside the next paint event of `canvas`, after the canvas has drawn.
+// Paint events are dispatched while the compositor commits a frame (cc::LayerTreeHost::WillCommit),
+// which is the window most of these crashes need.
+function onNextPaint(canvas, callback) {
+  canvas.addEventListener('paint', callback, { once: true });
+  canvas.requestPaint();
+}
+
+// Resolves inside the next paint event. Code after `await nextPaint(canvas)` runs in a microtask of
+// that event, so it is STILL inside the compositor commit.
+const nextPaint = (canvas) => new Promise((resolve) => onNextPaint(canvas, resolve));
+
+// "Clicked N times" buttons inside the canvases count clicks, to show that hit testing works.
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('button.counter');
+  if (!button) return;
+  button.dataset.clicks = Number(button.dataset.clicks ?? 0) + 1;
+  button.textContent = `Clicked ${button.dataset.clicks} times`;
+});
+
+// Wires a demo button. Every run changes the scene (nodes are removed, moved or lost), so all demo
+// buttons are disabled afterwards: reload the page to try another case.
+function onButton(id, run) {
+  document.getElementById(id).addEventListener('click', async () => {
+    for (const button of document.querySelectorAll('#actions button')) button.disabled = true;
+    log(`RUNNING "${id}"`);
+    try {
+      await run();
+      await sleep(1500);
+      log('DONE: the tab survived. Reload the page to run another case.');
+    } catch (error) {
+      log(`DONE: threw ${error.name}: ${error.message}`);
+    }
+  });
+}
+
+// ?autorun=<button id> presses that button shortly after load.
+addEventListener('load', () => {
+  const id = new URLSearchParams(location.search).get('autorun');
+  if (id) setTimeout(() => document.getElementById(id)?.click(), 500);
+});
+
+// -------------------------------------------------------------------------------------------
+// This demo
+// -------------------------------------------------------------------------------------------
+const canvas = document.getElementById('canvas');
+const frame = document.getElementById('frame');
+render2d(canvas);
+
+onButton('crash', () => {
+  onNextPaint(canvas, () => {
+    log('removing the iframe inside the paint event');
+    // ⚠️ THIS IS WHERE IT BREAKS: detaching the frame shuts its document down during the compositor commit.
+    frame.remove();
+  });
+});
+
+onButton('microtask', () => {
+  onNextPaint(canvas, () => {
+    queueMicrotask(() => {
+      log('removing the iframe in a microtask of the paint event');
+      // ⚠️ THIS IS WHERE IT BREAKS: microtasks of the paint event still run inside the compositor commit.
+      frame.remove();
+    });
+  });
+});
+
+onButton('control', () => {
+  onNextPaint(canvas, () => {
+    setTimeout(() => {
+      log('removing the iframe in a new task, after the commit');
+      frame.remove();
+    }, 0);
+  });
+});
+</script>
+</html>
